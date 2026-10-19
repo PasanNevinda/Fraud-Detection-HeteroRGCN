@@ -1,0 +1,36 @@
+# Byte-compiled / optimized files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large Datasets & IEEE-CIS competition files (exceeds GitHub 100MB limit)
+ieee-dir/
+data/*.csv
+*.csv
+
+# Model weights & Checkpoints
+model/*
+!model/.gitkeep
+*.pth
+*.pt
+*.bin
+*.tar.gz
+
+# Output & run artifacts
+output/*
+!output/.gitkeep
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/*
+
+# Virtual environments
+venv/
+.env
+env/
+.venv/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
