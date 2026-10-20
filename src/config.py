@@ -13,7 +13,7 @@ configs ={
   "threshold": 0.5,
   "num_of_gpus": 2,
   "optimizer": "adam",
-  "lr": 0.01,
+  "lr": 0.001,
   "weight_decay": 0.0005,
   "num_epochs": 100,
   "hidden_channels": 16,
@@ -22,7 +22,10 @@ configs ={
   "embedding_dim": 360,
   "batch_size": 1024,
   "base_val": 30,
-  "factor": 0.5, # base and factor to calculate the number of neighbors to sample for each layer in NeighborLoader
+  "factor": 0.5,  # base and factor to calculate the number of neighbors to sample for each layer in NeighborLoader
+  "clip_grad": 1.0,    # max norm for gradient clipping; set 0.0 to disable
+  "val_ratio": 0.1,    # fraction of training nodes used for validation
+  "use_pos_weight": True,  # auto-compute pos_weight from label distribution
 }
 
 def update_configs_from_args(configs, args):
@@ -44,6 +47,9 @@ def update_configs_from_args(configs, args):
 
     configs["base_val"] = args.base_val
     configs["factor"] = args.factor
+    configs["clip_grad"] = args.clip_grad
+    configs["val_ratio"] = args.val_ratio
+    configs["use_pos_weight"] = not args.disable_pos_weight
 
     return configs
 
@@ -142,6 +148,27 @@ def parse_args():
         type=float,
         default=configs["factor"],
         help="Reduction factor for neighbors count per layer (for NeighborLoader)"
+    )
+
+    parser.add_argument(
+        "--clip_grad",
+        type=float,
+        default=configs["clip_grad"],
+        help="Max norm for gradient clipping. Set to 0.0 to disable."
+    )
+
+    parser.add_argument(
+        "--val_ratio",
+        type=float,
+        default=configs["val_ratio"],
+        help="Fraction of training nodes to use as validation set (e.g. 0.1 = 10%%)"
+    )
+
+    parser.add_argument(
+        "--disable_pos_weight",
+        action="store_true",
+        default=False,
+        help="Disable auto pos_weight. When set, BCEWithLogitsLoss runs unweighted."
     )
 
     return parser.parse_known_args()[0]

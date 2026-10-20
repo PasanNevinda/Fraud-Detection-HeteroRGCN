@@ -27,9 +27,9 @@ def _create_run_dir(base_output_dir):
     return run_dir, run_id
 
 
-def _plot_loss_curve(epoch_losses, epoch_f1s, run_dir, show=True):
-    """Plot and save training loss + F1 curves."""
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+def _plot_loss_curve(epoch_losses, epoch_f1s, epoch_val_f1s, run_dir, show=True):
+    """Plot and save training loss + train F1 + val F1 curves."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
 
     ax1.plot(epoch_losses, marker='o', color='red')
     ax1.set_title('Training Loss')
@@ -37,10 +37,12 @@ def _plot_loss_curve(epoch_losses, epoch_f1s, run_dir, show=True):
     ax1.set_ylabel('Loss')
     ax1.grid(True)
 
-    ax2.plot(epoch_f1s, marker='o', color='blue')
-    ax2.set_title('Training F1 Score')
+    ax2.plot(epoch_f1s,     marker='o', color='blue',   label='Train F1')
+    ax2.plot(epoch_val_f1s, marker='s', color='orange', label='Val F1')
+    ax2.set_title('F1 Score (Train vs Val)')
     ax2.set_xlabel('Epoch')
     ax2.set_ylabel('F1')
+    ax2.legend()
     ax2.grid(True)
 
     plt.tight_layout()
@@ -108,6 +110,7 @@ def _plot_pr_curve(y_true, y_proba, run_dir, label="Test", show=True):
 def compute_and_save_metrics(
         epoch_losses,
         epoch_f1s,
+        epoch_val_f1s,
         train_y_true, train_y_pred, train_y_proba,
         test_y_true, test_y_pred, test_y_proba,
         output_dir,
@@ -120,6 +123,7 @@ def compute_and_save_metrics(
     ----------
     epoch_losses   : list of training losses per epoch
     epoch_f1s      : list of training F1 scores per epoch
+    epoch_val_f1s  : list of validation F1 scores per epoch
     train_y_true   : array of true labels (training set)
     train_y_pred   : array of predicted labels (training set)
     train_y_proba  : array of predicted probabilities (training set)
@@ -132,7 +136,7 @@ def compute_and_save_metrics(
     run_dir, run_id = _create_run_dir(output_dir)
 
     # 2. Save loss + F1 curves
-    _plot_loss_curve(epoch_losses, epoch_f1s, run_dir, show=show_plots)
+    _plot_loss_curve(epoch_losses, epoch_f1s, epoch_val_f1s, run_dir, show=show_plots)
 
     # 3. Compute scalar metrics for both sets
     def metrics_dict(y_true, y_pred, y_proba):
@@ -155,6 +159,13 @@ def compute_and_save_metrics(
     # 5. Save all numbers to a text file
     txt_path = os.path.join(run_dir, "metrics.txt")
     with open(txt_path, "w") as f:
+        f.write("=== Epoch-level Training Log ===\n")
+        f.write(f"{'Epoch':<8} {'Loss':<12} {'Train F1':<12} {'Val F1':<12}\n")
+        f.write("-" * 44 + "\n")
+        for i, (loss, tr_f1, val_f1) in enumerate(zip(epoch_losses, epoch_f1s, epoch_val_f1s)):
+            f.write(f"{i+1:<8} {loss:<12.4f} {tr_f1:<12.4f} {val_f1:<12.4f}\n")
+        f.write("\n")
+
         f.write("=== Training Set Metrics ===\n")
         for k, v in train_metrics.items():
             f.write(f"{k}: {v:.4f}\n")

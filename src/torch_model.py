@@ -28,7 +28,7 @@ class HeteroRGCN(nn.Module):
     """
         Trainable embedding for each non target node type
     """
-    def __init__(self, num_node_per_type, metadata, in_channels, hidden_channels=16, out_channels=1, num_layers=3, embedding_dim=360):
+    def __init__(self, num_node_per_type, metadata, in_channels, hidden_channels=16, out_channels=1, num_layers=3, embedding_dim=360, dropout=0.0):
         """
             num_node_per_type: dict of node type to number of nodes, excluding target node type
             metadata: metadata of the heterogenous graph, i.e. (node_types, edge_types)
@@ -37,9 +37,11 @@ class HeteroRGCN(nn.Module):
             out_channels: dimension of output layer (1 for binary classification)
             num_layers: number of GNN layers
             embedding_dim: dimension of trainable embedding for non target node types
+            dropout: dropout rate applied to hidden representations between GNN layers
         """
 
         super(HeteroRGCN, self).__init__()
+        self.dropout = dropout
 
         self.node_embeddings = nn.ModuleDict()
         for node_type, count in num_node_per_type.items():
@@ -73,7 +75,10 @@ class HeteroRGCN(nn.Module):
 
         for i, layer in enumerate(self.layers):
             if i != 0:
-                x_dict = {k: F.leaky_relu(v) for k, v in x_dict.items()}
+                x_dict = {
+                    k: F.dropout(F.leaky_relu(v), p=self.dropout, training=self.training)
+                    for k, v in x_dict.items()
+                }
             x_dict = layer(x_dict, data.edge_index_dict)
 
         return self.classifier(x_dict["Target"]).squeeze(-1)

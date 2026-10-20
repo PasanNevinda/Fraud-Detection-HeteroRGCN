@@ -29,7 +29,8 @@ def _get_model(num_node_per_type, data, hyperparameters, in_channels, out_channe
         hidden_channels = hyperparameters["hidden_channels"],
         out_channels = out_channels,
         num_layers= hyperparameters["num_layers"],
-        embedding_dim= hyperparameters["embedding_dim"]
+        embedding_dim= hyperparameters["embedding_dim"],
+        dropout= hyperparameters["dropout"]
     )
 
     return model.to(device)
@@ -62,13 +63,14 @@ def get_predictions(model, loader, device, threshold=0.5):
 
 
 
-def train(model, optimizer, loss_fn, train_loader, test_loader, num_epochs, device, threshold, output_dir, compute_metrics=True, show_plots=True):
+def train(model, optimizer, loss_fn, train_loader, val_loader, test_loader, num_epochs, device, threshold, output_dir, clip_grad=1.0, compute_metrics=True, show_plots=True):
 
-    best_loss = float('inf')
+    best_val_f1 = 0.0
     best_state = None
 
     epoch_losses = []
     epoch_f1s = []
+    epoch_val_f1s = []
 
     epoch_pbar = tqdm(range(num_epochs), desc="Training Epochs", unit="epoch")
 
@@ -92,6 +94,8 @@ def train(model, optimizer, loss_fn, train_loader, test_loader, num_epochs, devi
 
             loss = loss_fn(logits[:batch_size], batch["Target"].y[:batch_size])
             loss.backward()
+            if clip_grad > 0.0:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=clip_grad)
             optimizer.step()
             total_loss += loss.item()
 
@@ -108,17 +112,44 @@ def train(model, optimizer, loss_fn, train_loader, test_loader, num_epochs, devi
         y_pred_train = torch.cat(all_train_preds).numpy()
         f1_train = f1_score(y_true_train, y_pred_train, zero_division=0)
 
+        # print(f"Number of train samples in epoch (for verification) {epoch+1}: {len(y_true_train)}")
 
-        print(f"Number of train samples in epoch (for verification) {epoch+1}: {len(y_true_train)}")
+        # --- Validation F1 (no gradient) ---
+        model.eval()
+        val_preds_all, val_labels_all = [], []
+        with torch.no_grad():
+            for val_batch in val_loader:
+                val_batch = val_batch.to(device)
+                val_logits = model(val_batch)
+                val_bs = val_batch["Target"].batch_size
+                val_probs = torch.sigmoid(val_logits[:val_bs])
+                val_preds = (val_probs > threshold).long()
+                val_preds_all.append(val_preds.cpu())
+                val_labels_all.append(val_batch["Target"].y[:val_bs].cpu())
+        val_f1 = f1_score(
+            torch.cat(val_labels_all).numpy(),
+            torch.cat(val_preds_all).numpy(),
+            zero_division=0
+        )
 
         epoch_losses.append(avg_loss)
         epoch_f1s.append(f1_train)
+        epoch_val_f1s.append(val_f1)
 
-        epoch_pbar.set_postfix(loss=f"{avg_loss:.4f}", f1=f"{f1_train:.4f}")
+        # Print metrics after every epoch
+        print(f"epoch {epoch+1} - loss={avg_loss:.4f} | train_f1={f1_train:.4f} | val_f1={val_f1:.4f}")
 
-        if avg_loss < best_loss:
-            best_loss = avg_loss
+        epoch_pbar.set_postfix(
+            loss=f"{avg_loss:.4f}",
+            train_f1=f"{f1_train:.4f}",
+            val_f1=f"{val_f1:.4f}"
+        )
+
+        # Checkpoint on best validation F1 (research standard)
+        if val_f1 > best_val_f1:
+            best_val_f1 = val_f1
             best_state = copy.deepcopy(model.state_dict())
+            print(f"  ✓ New best val_f1={val_f1:.4f} — checkpoint saved")
 
     model.load_state_dict(best_state)
 
@@ -131,6 +162,7 @@ def train(model, optimizer, loss_fn, train_loader, test_loader, num_epochs, devi
         run_id = compute_and_save_metrics(
                 epoch_losses=epoch_losses,
                 epoch_f1s=epoch_f1s,
+                epoch_val_f1s=epoch_val_f1s,
                 train_y_true=train_labels,
                 train_y_pred=train_preds,
                 train_y_proba=train_probs,
@@ -185,6 +217,18 @@ if __name__ == "__main__":
     test_mask = torch.from_numpy(test_mask).bool()
     train_mask = torch.from_numpy(train_mask).bool()
 
+    # Split train_mask → train + val (seeded for reproducibility)
+    train_indices = train_mask.nonzero(as_tuple=True)[0]
+    n_val = int(len(train_indices) * configs["val_ratio"])
+    perm = torch.randperm(len(train_indices), generator=torch.Generator().manual_seed(42))
+    val_idx   = train_indices[perm[:n_val]]
+    train_idx = train_indices[perm[n_val:]]
+    val_mask   = torch.zeros(train_mask.size(0), dtype=torch.bool)
+    train_mask = torch.zeros(train_mask.size(0), dtype=torch.bool)
+    val_mask[val_idx]   = True
+    train_mask[train_idx] = True
+    print(f"Val/Train split  |  train: {train_mask.sum():,}  |  val: {val_mask.sum():,}")
+
     data["Target"].y = labels
 
     
@@ -224,6 +268,14 @@ if __name__ == "__main__":
         shuffle=True,
     )
 
+    val_loader = NeighborLoader(
+        data=data,
+        num_neighbors=num_neighbors,
+        input_nodes=("Target", val_mask),
+        batch_size=configs["batch_size"],
+        shuffle=False,
+    )
+
     test_loader = NeighborLoader(
         data=data,
         num_neighbors=num_neighbors,
@@ -240,7 +292,19 @@ if __name__ == "__main__":
     model = _get_model(num_node_per_type, data, configs, in_channels, out_channels, device)
     print(f"\n\nModdel initialized:\n {model}\n")
 
-    loss_fn = nn.BCEWithLogitsLoss()
+    # Auto-compute pos_weight from training label distribution (research standard)
+    # Disable with: python src/train.py --disable_pos_weight
+    if configs["use_pos_weight"]:
+        train_labels_np = labels[train_mask].numpy()
+        n_neg = (train_labels_np == 0).sum()
+        n_pos = (train_labels_np == 1).sum()
+        auto_pos_weight = n_neg / n_pos
+        print(f"\nClass balance  |  non-fraud: {n_neg:,}  |  fraud: {n_pos:,}  |  auto pos_weight: {auto_pos_weight:.2f}")
+        pw = torch.tensor([auto_pos_weight], dtype=torch.float32).to(device)
+        loss_fn = nn.BCEWithLogitsLoss(pos_weight=pw)
+    else:
+        print("\npos_weight disabled — using unweighted BCEWithLogitsLoss")
+        loss_fn = nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=configs["lr"], weight_decay=configs["weight_decay"])
 
     print("Starting Training.....")
@@ -250,11 +314,13 @@ if __name__ == "__main__":
         optimizer=optimizer,
         loss_fn=loss_fn,
         train_loader=train_loader,
+        val_loader=val_loader,
         test_loader=test_loader,
         num_epochs=configs["num_epochs"],
         device=device,
         threshold=configs["threshold"],
         output_dir=configs["output_dir"],
+        clip_grad=configs["clip_grad"],
         compute_metrics=True,
         show_plots=True
     )
