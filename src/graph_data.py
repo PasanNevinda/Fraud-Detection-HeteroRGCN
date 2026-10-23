@@ -15,7 +15,7 @@ def get_edgelists(edge_list_directory="../data/"):
     return a list that contain all the edge list files
   '''
   pattern = os.path.join(edge_list_directory, "transaction-*_edges.csv")
-  files = glob.glob(pattern)
+  files = sorted(glob.glob(pattern))   # sorted -> deterministic node indexing across train/test runs
   return files
 
 
