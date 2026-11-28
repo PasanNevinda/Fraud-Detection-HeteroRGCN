@@ -1,0 +1,16 @@
+=== Test set - best_val_f1 ===
+checkpoint: best_val_f1
+run_id: 2026_10_25_12_50_15
+threshold source: calibrated on val
+test passes: 1
+checkpoint epoch: 73
+Threshold: 0.8900
+Accuracy: 0.9644
+Precision: 0.4820
+Recall: 0.4449
+F1: 0.4627
+ROC-AUC: 0.8666
+Avg Precision: 0.4637
+Confusion Matrix:
+[[112101   1943]
+ [  2256   1808]]

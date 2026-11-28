@@ -1,0 +1,16 @@
+=== Test set - best_val_auc ===
+checkpoint: best_val_auc
+run_id: 2026_10_25_12_50_15
+threshold source: calibrated on val
+test passes: 1
+checkpoint epoch: 77
+Threshold: 0.9100
+Accuracy: 0.9669
+Precision: 0.5218
+Recall: 0.4424
+F1: 0.4788
+ROC-AUC: 0.8732
+Avg Precision: 0.4805
+Confusion Matrix:
+[[112396   1648]
+ [  2266   1798]]

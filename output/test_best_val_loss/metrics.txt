@@ -1,0 +1,16 @@
+=== Test set - best_val_loss ===
+checkpoint: best_val_loss
+run_id: 2026_10_25_12_50_15
+threshold source: calibrated on val
+test passes: 1
+checkpoint epoch: 60
+Threshold: 0.9000
+Accuracy: 0.9630
+Precision: 0.4632
+Recall: 0.4658
+F1: 0.4645
+ROC-AUC: 0.8764
+Avg Precision: 0.4749
+Confusion Matrix:
+[[111850   2194]
+ [  2171   1893]]

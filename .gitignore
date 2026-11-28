@@ -16,9 +16,6 @@ model/*
 *.bin
 *.tar.gz
 
-# Output & run artifacts
-output/*
-!output/.gitkeep
 
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints/
